@@ -1,0 +1,13 @@
+confluent-kafka==2.6.1
+pydantic==2.10.4
+psycopg[binary]==3.2.3
+websocket-client==1.8.0
+river==0.22.0
+prometheus-client==0.21.1
+requests==2.32.3
+pyarrow==18.1.0
+streamlit==1.41.1
+streamlit-autorefresh==1.0.1
+plotly==5.24.1
+pytest==8.3.4
+ruff==0.8.4

@@ -1,0 +1,69 @@
+services:
+  broker:
+    image: redpandadata/redpanda:v24.3.5
+    command: [redpanda, start, --overprovisioned, --smp, '1', --memory, 512M, --reserve-memory, 0M, --node-id, '0', --check=false, --kafka-addr, 'internal://0.0.0.0:9092,external://0.0.0.0:19092', --advertise-kafka-addr, 'internal://broker:9092,external://localhost:19092']
+    ports: ['127.0.0.1:19092:19092']
+    volumes: [broker_data:/var/lib/redpanda/data]
+    healthcheck:
+      test: [CMD-SHELL, 'rpk cluster info -X brokers=localhost:9092']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: streamguard
+      POSTGRES_USER: streamguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-streamguard_dev}
+    volumes: [db_data:/var/lib/postgresql/data, './schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro']
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U streamguard']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  producer:
+    build: .
+    command: python -m src.producer
+    environment: &env
+      BROKER: broker:9092
+      DATABASE_URL: ${DATABASE_URL:-postgresql://streamguard:streamguard_dev@db:5432/streamguard}
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-}
+      LOCAL_DASHBOARD: "1"
+      LIVE_FEED: ${LIVE_FEED:-1}
+      EVENT_RATE: ${EVENT_RATE:-5}
+      SLACK_WEBHOOK: ${SLACK_WEBHOOK:-}
+    depends_on:
+      broker: {condition: service_healthy}
+    restart: unless-stopped
+  processor:
+    build: .
+    command: python -m src.processor
+    environment: *env
+    depends_on:
+      broker: {condition: service_healthy}
+      db: {condition: service_healthy}
+    volumes: [archive:/archive]
+    restart: unless-stopped
+  dashboard:
+    build: .
+    command: streamlit run dashboard/app.py --server.address=0.0.0.0
+    environment: *env
+    ports: ['127.0.0.1:8501:8501']
+    depends_on:
+      db: {condition: service_healthy}
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes: ['./prometheus.yml:/etc/prometheus/prometheus.yml:ro']
+    ports: ['127.0.0.1:9090:9090']
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-streamguard_dev}
+    volumes: ['./grafana/provisioning:/etc/grafana/provisioning:ro', './grafana/dashboards:/var/lib/grafana/dashboards:ro', grafana_data:/var/lib/grafana]
+    ports: ['127.0.0.1:3000:3000']
+volumes:
+  broker_data:
+  db_data:
+  archive:
+  grafana_data:
